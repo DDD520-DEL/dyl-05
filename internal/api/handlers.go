@@ -94,11 +94,10 @@ func (h *Handler) PutConfig(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
-	refsToCheck := item.Refs
-	if existing != nil {
-		refsToCheck = existing.Refs
-	}
-	if err := validation.ValidateRefs(refsToCheck, h.store); err != nil {
+	// Validate the submitted ref set, not the previously stored one: an update
+	// that retargets a ref at a non-existent config must be rejected here,
+	// otherwise the dangling ref only surfaces at publish/runtime resolution.
+	if err := validation.ValidateRefs(item.Refs, h.store); err != nil {
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
