@@ -103,7 +103,11 @@ func (m *Manager) Rollback(name string, toVersion int64, operator string) (*mode
 	}
 	now := m.clock.Now()
 	m.store.MarkRolledBack(item.ID, item.Version, now)
-	next := toVersion
+	// Rollback creates a new history record carrying the old value but must not
+	// reuse the target version number, or it collides with the existing record
+	// and breaks monotonicity for audit reconciliation. Derive the next number
+	// the same way Publish does: highest historical number + 1.
+	next := m.store.NextVersionNumber(item.ID) + 1
 	rec := &model.VersionRecord{
 		ID:          m.idgen.Next("ver"),
 		ConfigID:    item.ID,
