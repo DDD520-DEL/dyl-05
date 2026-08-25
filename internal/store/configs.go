@@ -49,6 +49,13 @@ func (s *ConfigStore) Save(item *model.ConfigItem) error {
 	if owner, ok := s.byName[item.Name]; ok && owner != item.ID {
 		return ErrDuplicateName
 	}
+	return s.applyLocked(item)
+}
+
+// applyLocked persists a single item assuming the lock is held and the name has
+// already been checked for uniqueness. It is shared by Save and SaveBatch so
+// the insert/update semantics stay identical across both entry points.
+func (s *ConfigStore) applyLocked(item *model.ConfigItem) error {
 	existing, ok := s.items[item.ID]
 	if !ok {
 		cp := item.Clone()
@@ -68,6 +75,44 @@ func (s *ConfigStore) Save(item *model.ConfigItem) error {
 	existing.Refs = append([]string(nil), item.Refs...)
 	existing.UpdatedAt = s.clock.Now()
 	s.byName[existing.Name] = existing.ID
+	return nil
+}
+
+// SaveBatch atomically persists a group of configs. The whole batch is
+// validated against the committed state and against itself before any item is
+// written, so on the first name conflict (against an existing config or
+// another item in the same batch) nothing is persisted and the store is left
+// untouched. This keeps a batch import all-or-nothing instead of leaving the
+// leading items behind when a later one collides.
+func (s *ConfigStore) SaveBatch(items []*model.ConfigItem) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	// Validate every name up front: each must be unique both against the
+	// committed store and against names already claimed earlier in this batch.
+	claimed := make(map[string]string, len(items))
+	for _, item := range items {
+		if item == nil {
+			return errors.New("config item is required")
+		}
+		if item.Name == "" {
+			return errors.New("config name is required")
+		}
+		if owner, ok := s.byName[item.Name]; ok && owner != item.ID {
+			return ErrDuplicateName
+		}
+		if owner, ok := claimed[item.Name]; ok && owner != item.ID {
+			return ErrDuplicateName
+		}
+		claimed[item.Name] = item.ID
+	}
+	// All names checked out: commit the batch. applyLocked cannot fail for
+	// uniqueness reasons here, so a partial write is impossible.
+	for _, item := range items {
+		if err := s.applyLocked(item); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 

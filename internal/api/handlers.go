@@ -138,12 +138,15 @@ func (h *Handler) PutConfigBatch(w http.ResponseWriter, r *http.Request) {
 		}
 		built = append(built, item)
 	}
+	// Persist the batch atomically: SaveBatch validates every name against the
+	// committed store and against the rest of the batch before committing, so a
+	// mid-batch name conflict leaves nothing behind.
+	if err := h.store.SaveBatch(built); err != nil {
+		writeError(w, http.StatusConflict, err)
+		return
+	}
 	saved := make([]string, 0, len(built))
 	for _, item := range built {
-		if err := h.store.Save(item); err != nil {
-			writeError(w, http.StatusConflict, err)
-			return
-		}
 		saved = append(saved, item.Name)
 	}
 	for _, name := range saved {
