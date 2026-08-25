@@ -96,6 +96,23 @@ func (h *Hub) Offline(now time.Time, window time.Duration) []string {
 	return out
 }
 
+// ReconnectInfo reports whether the next heartbeat for clientID is a reconnect
+// and, when it is, the config the client is subscribed to. A client is
+// reconnecting when its last heartbeat predates the liveness window — the same
+// staleness Notify uses to skip offline subscribers — meaning it may have
+// missed publishes while away and needs the current full version replayed.
+// Callers resolve the published version themselves and feed it to Reconnect.
+// A missing subscription reports no reconnect.
+func (h *Hub) ReconnectInfo(clientID string, now time.Time) (configName string, reconnected bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	sub, ok := h.subs[clientID]
+	if !ok {
+		return "", false
+	}
+	return sub.ConfigName, now.Sub(sub.LastHeartbeat) > h.window
+}
+
 // Notify enqueues a change event for every active subscription of a config.
 func (h *Hub) Notify(configName string, version int64) int {
 	h.mu.Lock()

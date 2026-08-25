@@ -309,9 +309,22 @@ func (h *Handler) Heartbeat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	now := h.clock.Now()
+	// Read the reconnect signal before Heartbeat refreshes LastHeartbeat,
+	// otherwise staleness is masked by the refresh and replay never fires.
+	configName, reconnected := h.hub.ReconnectInfo(req.ClientID, now)
 	if err := h.hub.Heartbeat(req.ClientID, now); err != nil {
 		writeError(w, http.StatusNotFound, err)
 		return
+	}
+	// On reconnect (heartbeat was stale, i.e. the client was offline long
+	// enough that Notify skipped it) replay the subscribed config's current
+	// full version so publishes missed during the outage are not lost. A
+	// successful Heartbeat also makes the sub non-sweepable, so Reconnect
+	// here cannot race with the offline sweeper.
+	if reconnected {
+		if item, err := h.store.Get(configName); err == nil && item.State == model.StatePublished {
+			h.hub.Reconnect(req.ClientID, configName, item.Version)
+		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
