@@ -128,6 +128,7 @@ func (m *Manager) Rollback(name string, toVersion int64, operator string) (*mode
 	}
 	m.metrics.Rollbacks.Add(1)
 	m.audit.Record(audit.Entry{At: now, Operator: m.operator, Action: "rollback", Target: name, Detail: fmt.Sprintf("to %d", toVersion)})
+	m.hub.Notify(name, next)
 	m.cache.InvalidateRefs(m.store, name)
 	return updated, nil
 }
