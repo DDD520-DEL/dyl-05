@@ -55,6 +55,9 @@ func (c *Cache) InvalidateOne(clientID, configName string) {
 // InvalidateRefs invalidates a config plus every config that references it.
 func (c *Cache) InvalidateRefs(st *store.ConfigStore, configName string) {
 	c.Invalidate(configName)
+	for _, ref := range st.InverseRefs(configName) {
+		c.Invalidate(ref)
+	}
 }
 
 // InvalidateAll clears every cached entry for a client.
